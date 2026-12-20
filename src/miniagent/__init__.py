@@ -1,5 +1,3 @@
-"""miniagent —— 从零实现的最小可用 Agent Runtime。"""
-
 from .agent import Agent, AgentConfig, AgentResult
 from .llm import LLMError, LLMOutput, Message, OpenAICompatibleLLM, ToolCall
 from .session import Session, SessionStore
@@ -19,7 +17,6 @@ __all__ = [
 
 
 def default_registry() -> ToolRegistry:
-    """装配笔试题要求的四个工具。"""
     registry = ToolRegistry()
     for tool in (calculator_tool, search_tool, todo_tool, weather_tool):
         registry.register(tool)

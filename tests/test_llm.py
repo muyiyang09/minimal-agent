@@ -1,5 +1,3 @@
-"""LLM 响应解析与客户端协议的单元测试。"""
-
 import json
 
 import pytest
@@ -42,7 +40,6 @@ def test_parse_tool_calls():
 
 
 def test_parse_broken_arguments_json():
-    """arguments 非法 JSON 时不抛异常，arguments 置 None 并保留原文，供主循环回填错误。"""
     out = parse_chat_response(_payload({
         "tool_calls": [{
             "id": "call_1",
@@ -82,7 +79,7 @@ def test_openai_client_4xx_raises_without_retry(monkeypatch):
     llm = OpenAICompatibleLLM("http://x", "key", "m")
     with pytest.raises(LLMError):
         llm.chat([Message(role="user", content="hi")], [])
-    assert calls["n"] == 1  # 4xx 不重试
+    assert calls["n"] == 1
     llm.close()
 
 

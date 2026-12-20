@@ -1,9 +1,3 @@
-"""测试共享 fixture：可编程 Mock LLM 与 Agent 工厂。
-
-Mock 的价值：LLMClient 是协议而不是具体类，Agent 只依赖协议，
-所以测试不需要真实 API、不需要 key、结果完全确定。
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -14,8 +8,6 @@ from miniagent import (
 
 
 class ScriptedLLM:
-    """按脚本依次返回预设 LLMOutput，并记录每次收到的 messages/tools_schema。"""
-
     def __init__(self, responses: list[LLMOutput]):
         self.responses = list(responses)
         self.calls: list[dict] = []
@@ -35,8 +27,6 @@ def tool_call(name: str, arguments: str, call_id: str = "call_1") -> ToolCall:
 
 @pytest.fixture
 def make_agent():
-    """返回 (agent, llm, store) 三元组工厂，可自定义脚本响应与配置。"""
-
     def _make(responses: list[LLMOutput], **config_overrides):
         llm = ScriptedLLM(responses)
         store = SessionStore()

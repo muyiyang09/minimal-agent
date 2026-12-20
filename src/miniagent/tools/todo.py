@@ -1,14 +1,3 @@
-"""todo 工具：session 级待办管理。
-
-数据放在 ctx.session_data["todos"] —— 即当前 session 的状态容器里，
-所以用户 A 的窗口 1 与窗口 2 的待办天然隔离、互不影响（笔试题 session 管理要求）。
-
-模式：
-- add:    记一条待办
-- list:   列出全部待办（含完成状态）
-- done:   按序号标记完成（序号从 1 开始）
-"""
-
 from __future__ import annotations
 
 from .base import Tool, ToolContext, ToolError
@@ -49,5 +38,5 @@ todo_tool = Tool(
         "required": ["mode"],
     },
     func=_todo,
-    idempotent=False,  # 写操作，重试需谨慎（见 ARCHITECTURE_Q4.md）
+    idempotent=False,
 )

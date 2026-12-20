@@ -1,5 +1,3 @@
-"""Session 隔离与 context 组装/压缩测试。"""
-
 from miniagent import Message
 from miniagent.context import build_messages
 
@@ -7,10 +5,7 @@ SYSTEM = "sys"
 MAX_TOOL = 200
 
 
-# ---- session 隔离（Agent 层） ----
-
 def test_two_windows_are_independent(make_agent):
-    """用户 A：窗口 1 查天气记待办；窗口 2 写周报记待办。两者互不影响。"""
     from miniagent import LLMOutput
     from tests.conftest import tool_call
 
@@ -23,7 +18,6 @@ def test_two_windows_are_independent(make_agent):
         final("窗口1完成"),
         LLMOutput(content=None, tool_calls=[tool_call("todo", '{"mode": "add", "text": "写周报"}', "c3")]),
         final("窗口2完成"),
-        # 回到窗口 1 追问：能读到窗口 1 自己的历史
         LLMOutput(content=None, tool_calls=[tool_call("todo", '{"mode": "list"}', "c4")]),
         final("窗口1有1条待办"),
     ])
@@ -31,12 +25,10 @@ def test_two_windows_are_independent(make_agent):
     assert agent.run("window_1", "查一下北京天气，再记个待办").answer == "窗口1完成"
     assert agent.run("window_2", "帮我写周报，先记个待办").answer == "窗口2完成"
 
-    # 窗口 1 的 session 数据只含自己的 todo
     s1 = store.get("window_1")
     assert any("查天气的待办" in t["text"] for t in s1.data["todos"])
     assert all("写周报" not in t["text"] for t in s1.data["todos"])
 
-    # 回到窗口 1 继续聊，收到的历史里不应包含窗口 2 的输入
     result = agent.run("window_1", "我的待办有哪些？")
     assert result.answer == "窗口1有1条待办"
     last_call = llm.calls[-1]["messages"]
@@ -45,7 +37,6 @@ def test_two_windows_are_independent(make_agent):
 
 
 def test_same_session_keeps_history(make_agent):
-    """纯对话追问：同一 session 的后续调用能看到之前的用户输入与助手回复。"""
     from miniagent import LLMOutput
 
     agent, llm, _ = make_agent([LLMOutput(content="我是小助手"), LLMOutput(content="刚才你问了「你好」")])
@@ -55,8 +46,6 @@ def test_same_session_keeps_history(make_agent):
     assert any("你好" in m.content and m.role == "user" for m in second_call)
     assert any("我是小助手" in m.content for m in second_call)
 
-
-# ---- context 压缩（纯函数） ----
 
 def _history() -> list[Message]:
     return [
@@ -84,12 +73,10 @@ def test_truncate_long_tool_result():
     tool_msg = [m for m in msgs if m.role == "tool"][0]
     assert len(tool_msg.content) < 500
     assert "中间省略" in tool_msg.content
-    # 原始历史未被污染
     assert len(history[2].content) == 500
 
 
 def test_budget_drops_oldest_rounds():
-    # 三轮各 200 字符；预算 500：system(3) + 省略提示后只够放最近两轮
     history = [
         Message(role="user", content="x" * 100),
         Message(role="assistant", content="x" * 100),
@@ -100,13 +87,12 @@ def test_budget_drops_oldest_rounds():
     ]
     msgs = build_messages(SYSTEM, history, max_context_chars=500, max_tool_result_chars=MAX_TOOL)
     contents = [m.content for m in msgs]
-    assert "x" * 100 not in contents                    # 最旧一轮被丢弃
-    assert "y" * 100 in contents and "z" * 100 in contents  # 最近两轮保留
-    assert any("省略" in c for c in contents)            # 有省略提示
+    assert "x" * 100 not in contents
+    assert "y" * 100 in contents and "z" * 100 in contents
+    assert any("省略" in c for c in contents)
 
 
 def test_budget_keeps_orphan_free_rounds():
-    """tool_calls 与其 tool 结果同轮，整轮保留/丢弃，绝不出现孤儿消息。"""
     history = [
         Message(role="user", content="x" * 100),
         Message(role="assistant", content="", tool_calls=[__import__("miniagent").ToolCall(
@@ -118,12 +104,10 @@ def test_budget_keeps_orphan_free_rounds():
     msgs = build_messages(SYSTEM, history, max_context_chars=400, max_tool_result_chars=MAX_TOOL)
     call_ids = {c.id for m in msgs if m.tool_calls for c in m.tool_calls}
     tool_ids = {m.tool_call_id for m in msgs if m.role == "tool"}
-    # 无论轮 1 被保留还是丢弃，保留的 assistant.tool_calls 与 tool 结果必须一一对应
     assert tool_ids == call_ids
 
 
 def test_single_round_over_budget_still_kept():
-    """单轮超预算：至少保住最近一轮，保证 LLM 至少能回答。"""
     history = [Message(role="user", content="u" * 1000), Message(role="assistant", content="a" * 1000)]
     msgs = build_messages(SYSTEM, history, max_context_chars=100, max_tool_result_chars=MAX_TOOL)
     assert len([m for m in msgs if m.role == "user"]) == 1

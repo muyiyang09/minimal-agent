@@ -1,5 +1,3 @@
-"""工具实现与注册机制测试。"""
-
 import pytest
 
 from miniagent import (
@@ -11,8 +9,6 @@ from miniagent import (
 def _ctx(session_data=None):
     return ToolContext(session_id="s1", session_data=session_data if session_data is not None else {})
 
-
-# ---- calculator ----
 
 @pytest.mark.parametrize("expr,expected", [
     ("1+2*3", "7"),
@@ -49,8 +45,6 @@ def test_calculator_division_by_zero():
         calculator_tool.func(_ctx(), expression="1/0")
 
 
-# ---- search ----
-
 def test_search_hit():
     out = search_tool.func(_ctx(), query="python")
     assert "Python" in out
@@ -60,8 +54,6 @@ def test_search_miss_lists_topics():
     out = search_tool.func(_ctx(), query="不存在的主题")
     assert "未找到" in out and "python" in out
 
-
-# ---- todo（session 级隔离在这里验证） ----
 
 def test_todo_add_list_done():
     data = {}
@@ -92,8 +84,6 @@ def test_todo_errors():
         todo_tool.func(_ctx(), mode="unknown")
 
 
-# ---- weather ----
-
 def test_weather_known_city():
     assert "厦门" in weather_tool.func(_ctx(), city="厦门")
 
@@ -102,8 +92,6 @@ def test_weather_unknown_city():
     out = weather_tool.func(_ctx(), city="亚特兰蒂斯")
     assert "暂无" in out
 
-
-# ---- 注册机制 ----
 
 def test_registry_register_duplicate_rejected():
     registry = ToolRegistry()
@@ -133,7 +121,7 @@ def test_tool_validate_required_and_type():
                             "properties": {"n": {"type": "integer"}},
                             "required": ["n"]},
                 func=lambda ctx, **kw: "ok")
-    tool.validate({"n": 3})  # 通过
+    tool.validate({"n": 3})
     with pytest.raises(ToolError, match="missing required"):
         tool.validate({})
     with pytest.raises(ToolError, match="expected integer"):
@@ -143,4 +131,4 @@ def test_tool_validate_required_and_type():
 def test_tool_validate_tolerates_unknown_args():
     tool = Tool(name="t", description="d",
                 parameters={"type": "object", "properties": {}}, func=lambda ctx, **kw: "ok")
-    tool.validate({"extra": 1})  # 未知参数不报错，宽容处理
+    tool.validate({"extra": 1})

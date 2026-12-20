@@ -1,8 +1,3 @@
-"""weather 工具：mock 实现，返回固定城市的内置天气数据。
-
-替换真实天气 API 时只需改 _weather 内部实现，Schema 与主流程不变。
-"""
-
 from __future__ import annotations
 
 from .base import Tool, ToolContext

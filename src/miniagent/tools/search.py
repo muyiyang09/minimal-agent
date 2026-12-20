@@ -1,9 +1,3 @@
-"""search 工具：当前为 mock 实现（内置小知识库做关键词匹配）。
-
-替换真实搜索引擎时只需改 _search 内部实现，
-保持函数签名（ctx, query -> str）与 Schema 不变，Agent 主流程零改动。
-"""
-
 from __future__ import annotations
 
 from .base import Tool, ToolContext

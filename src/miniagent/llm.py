@@ -1,14 +1,3 @@
-"""LLM 客户端与输出解析。
-
-职责边界（刻意保持最小）：
-1. ``LLMClient`` 协议 —— Agent 主循环只依赖这个接口，不依赖任何具体实现。
-   因此测试里可以注入可编程的 Mock，真实运行注入 OpenAI 兼容客户端。
-2. ``OpenAICompatibleLLM`` —— 用 httpx 直连 OpenAI 兼容协议（DeepSeek/vLLM/Ollama 等），
-   不引入任何 agent 框架，也不依赖 openai SDK。
-3. 响应解析 —— 把一次 chat 响应解析成三种东西之一或组合：
-   思考过程（reasoning）、工具调用（tool_calls）、最终答案（content）。
-"""
-
 from __future__ import annotations
 
 import json
@@ -20,34 +9,24 @@ import httpx
 
 
 class LLMError(Exception):
-    """LLM 调用失败（网络/超时/服务端错误），区别于工具执行错误。"""
+    pass
 
-
-# ---------------------------------------------------------------------------
-# 消息模型（统一内部表示，与具体协议解耦）
-# ---------------------------------------------------------------------------
 
 @dataclass
 class ToolCall:
-    """一次工具调用请求，来自 LLM 输出。"""
-
     id: str
     name: str
-    #: arguments 解析成功时为 dict；JSON 非法时为 None，由主循环回填错误让模型自纠。
-    arguments: dict | None = None
-    #: 原始 JSON 字符串，错误回填时需要原文。
+    arguments: dict | None = None  # 非法 JSON 时为 None，由主循环回填错误
     raw_arguments: str = ""
 
 
 @dataclass
 class Message:
-    """会话中的一条消息，角色对齐 OpenAI 协议（system/user/assistant/tool）。"""
-
     role: str
     content: str
-    name: str | None = None                # tool 消息：工具名
-    tool_call_id: str | None = None        # tool 消息：对应 assistant.tool_calls[i].id
-    tool_calls: list[ToolCall] | None = None  # assistant 消息：本轮发起的工具调用
+    name: str | None = None
+    tool_call_id: str | None = None
+    tool_calls: list[ToolCall] | None = None
 
     def to_api_dict(self) -> dict:
         d: dict = {"role": self.role, "content": self.content}
@@ -72,32 +51,17 @@ class Message:
 
 @dataclass
 class LLMOutput:
-    """一次 LLM 调用的解析结果。"""
-
-    content: str | None = None      # 最终答案（或带工具调用时的口播文本，可为空）
-    reasoning: str | None = None    # 思考过程（DeepSeek 的 reasoning_content 等）
+    content: str | None = None
+    reasoning: str | None = None
     tool_calls: list[ToolCall] = field(default_factory=list)
 
 
 class LLMClient(Protocol):
-    """Agent 依赖的最小 LLM 接口。"""
-
     def chat(self, messages: list[Message], tools_schema: list[dict]) -> LLMOutput:
         ...
 
 
-# ---------------------------------------------------------------------------
-# 响应解析（纯函数，可独立单测）
-# ---------------------------------------------------------------------------
-
 def parse_chat_response(payload: dict) -> LLMOutput:
-    """把 OpenAI 兼容协议的 chat.completions 响应解析为 LLMOutput。
-
-    - ``reasoning_content``：DeepSeek 等模型返回的思考过程
-    - ``tool_calls``：function.arguments 是 JSON 字符串，解析失败不抛异常，
-      而是把 arguments 置 None 并保留原文，让主循环有机会回填错误给模型自纠。
-    - ``content``：最终答案文本
-    """
     choice = payload["choices"][0]["message"]
     output = LLMOutput(
         content=choice.get("content") or None,
@@ -116,17 +80,7 @@ def parse_chat_response(payload: dict) -> LLMOutput:
     return output
 
 
-# ---------------------------------------------------------------------------
-# OpenAI 兼容 HTTP 客户端
-# ---------------------------------------------------------------------------
-
 class OpenAICompatibleLLM:
-    """直连 OpenAI 兼容协议的最小客户端。
-
-    只处理：请求组装、网络重试（仅限可安全重试的错误）、响应解析。
-    key 只从环境变量读取，绝不落盘到代码库。
-    """
-
     def __init__(
         self,
         base_url: str,
@@ -168,16 +122,15 @@ class OpenAICompatibleLLM:
             try:
                 resp = self._client.post(f"{self.base_url}/chat/completions", json=body)
             except httpx.HTTPError as e:
-                # 网络错误/超时：可安全重试
                 last_err = e
                 if attempt == self.max_retries:
                     break
-                time.sleep(self.retry_backoff * attempt)  # 线性退避，够用即可
+                time.sleep(self.retry_backoff * attempt)
                 continue
-            # 4xx（除 429）是请求本身的问题，重试无意义，立即报错
+            # 4xx（除 429）是请求问题，不重试
             if 400 <= resp.status_code < 500 and resp.status_code != 429:
                 raise LLMError(f"LLM API {resp.status_code}: {resp.text[:200]}")
-            # 5xx / 429：服务端瞬时问题，值得重试
+            # 5xx / 429 是瞬时问题，重试
             if resp.status_code >= 400:
                 last_err = httpx.HTTPStatusError(
                     f"status {resp.status_code}", request=resp.request, response=resp

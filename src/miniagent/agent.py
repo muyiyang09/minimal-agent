@@ -1,24 +1,7 @@
-"""Agent Runtime 主循环（本项目核心，全部自行实现，不依赖任何 agent 框架）。
-
-Loop 四步（对应笔试题要求）：
-  Step one   接收用户输入 → append 进 session
-  Step two   调 LLM，解析输出：直接回复（content）还是调用工具（tool_calls）
-  Step three 逐个执行工具，结果回填为 tool 消息
-  Step four  回到 Step two 继续 loop，直到无工具调用（返回最终答案）
-             或达到 max_turns（优雅终止）
-
-异常处理策略：
-- LLM 调用失败：由 LLM 客户端内部重试（网络/5xx），彻底失败则终止本轮并返回错误。
-- 工具参数 JSON 非法 / 参数校验失败 / 工具执行异常：
-  把错误文本作为 tool 结果回填，让模型看到错误后自行修正 —— 这比抛异常更符合
-  "LLM 输出非确定、需要自纠"的 Agent 场景。
-- 未知工具名：同样回填错误，并附带可用工具列表。
-"""
-
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from .context import build_messages
 from .llm import LLMClient, LLMError, Message, ToolCall
@@ -40,10 +23,10 @@ DEFAULT_SYSTEM_PROMPT = (
 class AgentConfig:
     model: str = "deepseek-chat"
     system_prompt: str = DEFAULT_SYSTEM_PROMPT
-    max_turns: int = 10                       # loop 最大轮次（一轮 = 一次 LLM 调用）
-    max_context_chars: int = 8000             # context 总预算（字符粗估）
-    max_tool_result_chars: int = 2000         # 单条工具结果上限
-    retry_idempotent_tools: bool = True       # 幂等工具遇内部异常自动重试一次
+    max_turns: int = 10
+    max_context_chars: int = 8000
+    max_tool_result_chars: int = 2000
+    retry_idempotent_tools: bool = True
 
 
 @dataclass
@@ -67,17 +50,12 @@ class Agent:
         self.store = store
         self.config = config or AgentConfig()
 
-    # ------------------------------------------------------------------
-    # 对外入口
-    # ------------------------------------------------------------------
     def run(self, session_id: str | None, user_input: str) -> AgentResult:
-        """处理一条用户输入。session_id 为 None 时自动开新会话。"""
         session = self.store.get_or_create(session_id)
         session.messages.append(Message(role="user", content=user_input))
         tracer = Tracer()
 
         for turn in range(1, self.config.max_turns + 1):
-            # Step two：组装 context 并调用 LLM
             try:
                 output = self._call_llm(session, turn, tracer)
             except LLMError as e:
@@ -87,7 +65,6 @@ class Agent:
                 return AgentResult(answer=answer, session_id=session.id, turns=turn, trace=tracer.events)
 
             if output.tool_calls:
-                # Step three：执行工具，结果回填
                 session.messages.append(
                     Message(role="assistant", content=output.content or "", tool_calls=output.tool_calls)
                 )
@@ -96,24 +73,18 @@ class Agent:
                     session.messages.append(
                         Message(role="tool", name=call.name, tool_call_id=call.id, content=result_text)
                     )
-                # Step four：继续 loop
                 continue
 
-            # 无工具调用 → 最终答案
             answer = output.content or "（模型未返回文本内容）"
             session.messages.append(Message(role="assistant", content=answer))
             tracer.add(turn, "final", {"answer": answer})
             return AgentResult(answer=answer, session_id=session.id, turns=turn, trace=tracer.events)
 
-        # max_turns 用尽：优雅终止，把已有进展交给用户
         answer = f"[达到最大轮次 {self.config.max_turns}，任务中止]"
         session.messages.append(Message(role="assistant", content=answer))
         tracer.add(self.config.max_turns, "error", {"message": "max_turns exceeded"})
         return AgentResult(answer=answer, session_id=session.id, turns=self.config.max_turns, trace=tracer.events)
 
-    # ------------------------------------------------------------------
-    # 内部步骤
-    # ------------------------------------------------------------------
     def _call_llm(self, session: Session, turn: int, tracer: Tracer):
         messages = build_messages(
             self.config.system_prompt,
@@ -154,7 +125,7 @@ class Agent:
             self._trace_tool(tracer, turn, call, result, t0, t0)
             return result
 
-        # 幂等工具遇内部异常自动重试一次；参数错误（ToolError）重试无意义，直接回填。
+        # 幂等工具遇内部异常自动重试一次；参数错误重试无意义，直接回填
         attempts = 2 if (tool.idempotent and self.config.retry_idempotent_tools) else 1
         for attempt in range(attempts):
             try:
@@ -168,7 +139,7 @@ class Agent:
                 result = f"error: {e}"
                 self._trace_tool(tracer, turn, call, result, t0, t0)
                 return result
-            except Exception as e:  # 工具实现缺陷等意外异常
+            except Exception as e:
                 if attempt + 1 < attempts:
                     tracer.add(turn, "tool_retry", {"call_id": call.id, "name": call.name,
                                                     "reason": f"{type(e).__name__}: {e}"})
@@ -176,7 +147,7 @@ class Agent:
                 result = f"error: 工具内部异常 {type(e).__name__}: {e}"
                 self._trace_tool(tracer, turn, call, result, t0, t0)
                 return result
-        return "error: 工具执行失败"  # 不可达，仅为类型完备
+        return "error: 工具执行失败"
 
     @staticmethod
     def _trace_tool(tracer: Tracer, turn: int, call: ToolCall, result: str, t0: float, t1: float) -> None:

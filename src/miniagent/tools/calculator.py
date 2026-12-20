@@ -1,10 +1,3 @@
-"""calculator 工具：AST 白名单的安全表达式求值。
-
-为什么不用 eval()：eval 会执行任意 Python 代码（__import__('os').system(...)），
-工具参数来自 LLM 输出，属于不可信输入。这里用 ast 遍历表达式树，
-只放行算术运算符、字面量常量和白名单函数，其余节点一律拒绝。
-"""
-
 from __future__ import annotations
 
 import ast
@@ -48,7 +41,7 @@ def _eval_node(node: ast.AST) -> Any:
     if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in _FUNCTIONS:
         args = [_eval_node(a) for a in node.args]
         return _FUNCTIONS[node.func.id](*args)
-    # 常量名（pi/e）：只放行数值，函数对象一律拒绝
+    # 常量名只放行数值（pi/e），函数对象拒绝
     if isinstance(node, ast.Name) and isinstance(_FUNCTIONS.get(node.id), (int, float)):
         return _FUNCTIONS[node.id]
     raise ToolError(f"unsupported expression element: {type(node).__name__}")

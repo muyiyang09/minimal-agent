@@ -1,17 +1,3 @@
-"""交互式命令行示例：用真实 LLM 跑 Agent。
-
-环境变量（key 只从环境读取，绝不写进代码）：
-  LLM_BASE_URL    OpenAI 兼容接口地址，如 https://api.deepseek.com/v1
-  LLM_API_KEY     API key
-  LLM_MODEL       模型名，如 deepseek-chat
-
-用法：
-  python -m examples.cli
-  输入消息直接回车发送；/new 开新窗口（新 session）；/quit 退出。
-
-每个窗口是一个独立 session：/new 之后再聊，之前的待办与历史互不影响。
-"""
-
 from __future__ import annotations
 
 import os
