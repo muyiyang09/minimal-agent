@@ -6,8 +6,6 @@
 不依赖 langgraph / openhands / openclaw 等任何 agent 框架。
 唯一第三方运行时依赖是 `httpx`（HTTP 客户端，用于直连 OpenAI 兼容协议）。
 
-> 安全提示：代码中不包含任何 LLM API key，key 只从环境变量读取。
-
 ## 一、运行方式
 
 ### 1. 安装
